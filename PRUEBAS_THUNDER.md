@@ -1,606 +1,358 @@
-# Guía de pruebas de StockFlow con Thunder Client
+# StockFlow Backend
 
-Esta guía recorre las operaciones principales de productos, movimientos, stock y alertas. En cada práctica se indica qué enviar, qué respuesta esperar y qué ocurre en las capas del backend.
+API REST desarrollada con Flask y SQLite para administrar productos, categorías, existencias e historial de movimientos.  
+**Carpeta:** `stockflow_backend/`
 
-## 1. Preparar el entorno
+Las respuestas exitosas usan el formato `{"data": ...}` y las respuestas de error usan `{"error": "mensaje"}`.  
+**Carpeta:** `stockflow_backend/api.py`
 
-### Iniciar el backend
+## Funcionalidades implementadas
 
-Desde la carpeta del backend:
+### RF-01 — Gestión de productos
+
+Crear, consultar, actualizar y desactivar productos. El código/SKU es único; las bajas son lógicas y conservan el stock y el historial.  
+**Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+**NUEVO** — Buscar por nombre o SKU y filtrar por estado y categoría. Cada producto puede tener una categoría opcional.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+### RF-02 — Gestión de categorías
+
+**NUEVO** — Crear, listar, consultar, actualizar y desactivar categorías. Asignar o quitar una categoría de un producto; solo se pueden asignar categorías activas.  
+**Carpeta:** `stockflow_backend/models/`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+### RF-03 — Gestión de movimientos
+
+Registrar entradas y salidas, y consultar el historial. Las salidas no pueden dejar el stock negativo.  
+**Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+**NUEVO** — Filtrar movimientos por producto, tipo y período. Los movimientos guardan fecha UTC y pueden incluir un motivo.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/models/`, `stockflow_backend/repositories/`
+
+**NUEVO** — Registrar ajustes manuales enviando el stock contado y un motivo obligatorio. El movimiento guarda la diferencia entre el stock anterior y el nuevo.  
+**Carpeta:** `stockflow_backend/services/`, `stockflow_backend/models/`
+
+### RF-04 — Control de stock
+
+Consultar stock actual, stock mínimo y alertas. Las alertas incluyen productos activos cuyo stock es estrictamente menor que el mínimo.  
+**Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+**NUEVO** — Consultar el stock total y los productos activos sin stock. Las métricas agregadas consideran únicamente productos activos.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+### RF-05 — Panel de control
+
+**NUEVO** — Consultar métricas del inventario, movimientos recientes, productos para reposición y productos con mayor movimiento mediante `GET /api/v1/dashboard`.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`
+
+El panel muestra hasta 10 movimientos recientes y hasta 5 productos con mayor movimiento de los últimos 30 días. El ranking suma entradas y salidas, excluye ajustes y productos inactivos.  
+**Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+### RF-06 — Informes
+
+**NUEVO** — Resumir entradas, salidas y ajustes para un período mediante `GET /api/v1/informes/movimientos`. Entradas y salidas incluyen cantidad de movimientos y unidades. Los ajustes incluyen incrementos, reducciones y variación neta.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+**NUEVO** — Agrupar productos activos por nivel de stock mediante `GET /api/v1/informes/stock`: `SIN_STOCK`, `BAJO_MINIMO` y `STOCK_NORMAL`. El stock igual al mínimo se considera normal; los productos sin stock tienen su propio grupo.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+Los informes por período requieren `desde` y `hasta` en formato `AAAA-MM-DD`, con ambas fechas inclusivas. Los movimientos históricos sin fecha conocida no se incluyen en el período.  
+**Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+## Endpoints principales
+
+| Método | Endpoint | Función |
+|---|---|---|
+| `POST` | `/api/v1/productos` | Crear un producto. |
+| `GET` | `/api/v1/productos` | Listar y filtrar productos. |
+| `GET` | `/api/v1/productos/<id>` | Consultar un producto. |
+| `PUT` | `/api/v1/productos/<id>` | Actualizar o reactivar un producto. |
+| `DELETE` | `/api/v1/productos/<id>` | Desactivar un producto. |
+| `POST` | `/api/v1/categorias` | Crear una categoría. |
+| `GET` | `/api/v1/categorias` | Listar categorías. |
+| `PUT` | `/api/v1/productos/<id>/categoria` | Asignar o quitar una categoría. |
+| `POST` | `/api/v1/movimientos` | Registrar una entrada o salida. |
+| `POST` | `/api/v1/movimientos/ajuste` | Registrar un ajuste de stock. |
+| `GET` | `/api/v1/movimientos` | Consultar y filtrar movimientos. |
+| `GET` | `/api/v1/stock/<producto_id>` | Consultar stock de un producto. |
+| `GET` | `/api/v1/stock/total` | Consultar stock total activo. |
+| `GET` | `/api/v1/stock/sin-stock` | Listar productos activos sin stock. |
+| `GET` | `/api/v1/stock/alertas` | Listar productos bajo el mínimo. |
+| `GET` | `/api/v1/dashboard` | Consultar el panel de control. |
+| `GET` | `/api/v1/informes/movimientos?desde=AAAA-MM-DD&hasta=AAAA-MM-DD` | Resumir movimientos del período. |
+| `GET` | `/api/v1/informes/stock` | Agrupar productos por nivel de stock. |
+
+Las rutas están definidas en la API Flask y delegan las reglas de negocio y persistencia a sus respectivas capas.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+## Paso a paso para probar la API
+
+Ejecuta estos pasos en PowerShell. Mantén el servidor abierto en una terminal y ejecuta las solicitudes desde otra.  
+**Carpeta:** `stockflow_backend/`
+
+### 1. Instalar dependencias e iniciar el servidor
+
+Desde la carpeta del repositorio, entra al backend, instala las dependencias e inicia Flask.  
+**Carpeta:** `stockflow_backend/`
 
 ```powershell
-py -3.14 -m flask --app "app:create_app" run --debug
-```
-
-La API estará disponible en:
-
-```text
-http://127.0.0.1:5000
-```
-
-En Thunder Client puedes crear un Environment con esta variable:
-
-| Variable | Valor |
-|---|---|
-| `baseUrl` | `http://127.0.0.1:5000` |
-
-Así, en las solicitudes puedes usar `{{baseUrl}}/api/v1/productos`. También puedes escribir la URL completa en cada request.
-
-### Antes de empezar
-
-- Los IDs de productos y movimientos los genera SQLite. Guarda el ID devuelto por cada creación; **no supongas que empieza en 1**.
-- Los IDs de productos y movimientos son independientes entre sí.
-- Usa códigos únicos para los productos. Si repites las pruebas con la misma base, cambia el sufijo, por ejemplo, de `SKU-TC-001` a `SKU-TC-002`.
-- En `GET /productos`, la respuesta incluye productos activos e inactivos.
-- Las alertas pueden incluir otros productos de la base. Busca el producto de prueba por su `id` o `codigo` en vez de asumir que la lista tendrá una sola fila.
-
-## 2. Crear un producto para las pruebas
-
-### Solicitud
-
-- Método: `POST`
-- URL: `{{baseUrl}}/api/v1/productos`
-- Body: `JSON`
-
-```json
-{
-  "codigo": "SKU-TC-001",
-  "nombre": "Teclado de prueba",
-  "precio": 29.99,
-  "stock_minimo": 5
-}
-```
-
-### Resultado esperado
-
-- Estado: `201 Created`.
-- La respuesta contiene el producto y un ID generado:
-
-```json
-{
-  "data": {
-    "id": 1,
-    "codigo": "SKU-TC-001",
-    "nombre": "Teclado de prueba",
-    "precio": 29.99,
-    "activo": true
-  }
-}
-```
-
-El ID del ejemplo es ilustrativo: usa el ID que te devuelva Thunder Client.
-
-### Qué ocurre en el backend
-
-La ruta comprueba que el cuerpo sea un objeto JSON y que estén `codigo`, `nombre` y `precio`. El servicio valida y construye el producto; el repositorio comprueba que el código no esté repetido y SQLite lo guarda. El stock empieza en cero.
-
-La respuesta de producto no incluye `stock_minimo` ni `stock_actual`; esos valores se consultan en los endpoints de stock.
-
-Guarda el ID como **`PRODUCTO_ID`** y reemplaza ese texto en las solicitudes siguientes.
-
-## 3. Consultar productos
-
-### 3.1 Listar todos
-
-- Método: `GET`
-- URL: `{{baseUrl}}/api/v1/productos`
-
-Esperado: `200 OK` con una lista dentro de `data`.
-
-Comprueba que aparezca el producto creado. Si la lista está vacía, confirma que la URL y el puerto son correctos.
-
-### 3.2 Consultar uno por ID
-
-- Método: `GET`
-- URL: `{{baseUrl}}/api/v1/productos/PRODUCTO_ID`
-
-Reemplaza `PRODUCTO_ID` por el número real, por ejemplo:
-
-```text
-http://127.0.0.1:5000/api/v1/productos/7
-```
-
-Esperado: `200 OK` y los datos del producto. Si el ID no existe, la API responde `404 Not Found`.
-
-### Qué ocurre en el backend
-
-Las rutas delegan en el servicio de inventario. El repositorio consulta SQLite y la API convierte el modelo a JSON. La lista se ordena por ID y, por diseño, incluye también productos inactivos.
-
-## 4. Consultar el stock inicial y las alertas
-
-### 4.1 Consultar stock
-
-- Método: `GET`
-- URL: `{{baseUrl}}/api/v1/stock/PRODUCTO_ID`
-
-Esperado: `200 OK`. Para el producto recién creado, normalmente verás:
-
-```json
-{
-  "data": {
-    "producto": {
-      "id": 1,
-      "codigo": "SKU-TC-001",
-      "nombre": "Teclado de prueba",
-      "precio": 29.99,
-      "activo": true
-    },
-    "stock_actual": 0,
-    "stock_minimo": 5
-  }
-}
-```
-
-### 4.2 Consultar alertas
-
-- Método: `GET`
-- URL: `{{baseUrl}}/api/v1/stock/alertas`
-
-Esperado: `200 OK`. Como el stock actual es `0` y el mínimo es `5`, el producto activo debe aparecer entre las alertas.
-
-### Qué ocurre en el backend
-
-El servicio compara el stock actual con el mínimo. Una alerta aparece cuando el producto está activo y `stock_actual < stock_minimo`. Las alertas no incluyen productos inactivos.
-
-## 5. Registrar una entrada
-
-- Método: `POST`
-- URL: `{{baseUrl}}/api/v1/movimientos`
-- Body: `JSON`
-
-```json
-{
-  "producto_id": PRODUCTO_ID,
-  "tipo": "ENTRADA",
-  "cantidad": 10
-}
-```
-
-En Thunder Client, `PRODUCTO_ID` debe ser un número, no texto. Ejemplo si el ID es `7`:
-
-```json
-{
-  "producto_id": 7,
-  "tipo": "ENTRADA",
-  "cantidad": 10
-}
-```
-
-Esperado: `201 Created`, con un movimiento similar a:
-
-```json
-{
-  "data": {
-    "id": 1,
-    "producto_id": 7,
-    "tipo": "ENTRADA",
-    "cantidad": 10
-  }
-}
-```
-
-Guarda el ID devuelto como **`MOVIMIENTO_ID`**.
-
-Después, vuelve a consultar `GET /api/v1/stock/PRODUCTO_ID`. El stock debe ser `10`. El producto ya no debería aparecer en alertas porque `10` no es menor que `5`.
-
-### Qué ocurre en el backend
-
-El servicio valida el producto, el tipo y la cantidad. Dentro de una transacción, actualiza el stock y guarda el movimiento. Si falla una de estas operaciones, la transacción revierte los cambios.
-
-## 6. Registrar una salida válida
-
-- Método: `POST`
-- URL: `{{baseUrl}}/api/v1/movimientos`
-- Body:
-
-```json
-{
-  "producto_id": 7,
-  "tipo": "SALIDA",
-  "cantidad": 3
-}
-```
-
-Usa el ID real de tu producto.
-
-Esperado: `201 Created`. El stock debe cambiar de `10` a `7`. Como `7` sigue siendo mayor que el mínimo `5`, el producto no debería generar alerta.
-
-### Qué ocurre en el backend
-
-El servicio convierte `SALIDA` en un cambio negativo de stock y verifica que el resultado no quede por debajo de cero. Después registra el movimiento dentro de la misma transacción.
-
-## 7. Consultar el historial de movimientos
-
-### 7.1 Listar el historial
-
-- Método: `GET`
-- URL: `{{baseUrl}}/api/v1/movimientos`
-
-Esperado: `200 OK`. Debes encontrar la entrada de `10` y la salida de `3`, ordenadas por ID de registro. Si aún no hay movimientos, la respuesta es una lista vacía:
-
-```json
-{
-  "data": []
-}
-```
-
-### 7.2 Consultar un movimiento
-
-- Método: `GET`
-- URL: `{{baseUrl}}/api/v1/movimientos/MOVIMIENTO_ID`
-
-Usa el ID devuelto por el `POST` correspondiente.
-
-Esperado: `200 OK` con ese movimiento. Si el ID no existe, responde `404 Not Found`.
-
-### Qué ocurre en el backend
-
-El repositorio obtiene los movimientos ordenados por ID. Los movimientos son historial: la API no permite editarlos ni eliminarlos. Para corregir una operación, se registra un movimiento compensatorio.
-
-## 8. Actualizar un producto
-
-`PUT` requiere siempre `codigo`, `nombre` y `precio`. `stock_minimo` y `activo` son opcionales.
-
-- Método: `PUT`
-- URL: `{{baseUrl}}/api/v1/productos/PRODUCTO_ID`
-- Body:
-
-```json
-{
-  "codigo": "SKU-TC-001-ACT",
-  "nombre": "Teclado actualizado",
-  "precio": 34.5,
-  "stock_minimo": 8,
-  "activo": true
-}
-```
-
-Esperado: `200 OK`. El código, nombre, precio y mínimo deben quedar actualizados. El stock actual debe seguir en `7`: actualizar un producto no altera sus existencias.
-
-Vuelve a consultar:
-
-- `GET /api/v1/productos/PRODUCTO_ID`: verifica los datos del producto.
-- `GET /api/v1/stock/PRODUCTO_ID`: verifica que el stock siga en `7` y el mínimo sea `8`.
-- `GET /api/v1/stock/alertas`: el producto debe aparecer porque `7 < 8`.
-
-### 8.1 Comprobar que los campos opcionales se conservan
-
-Envía otro `PUT` con los tres campos requeridos, pero sin `stock_minimo` ni `activo`:
-
-```json
-{
-  "codigo": "SKU-TC-001-ACT",
-  "nombre": "Teclado con precio actualizado",
-  "precio": 35
-}
-```
-
-Esperado: `200 OK`. El mínimo debe seguir en `8` y el estado debe seguir en `true`.
-
-### 8.2 Comprobar el límite exacto de alerta
-
-Actualiza el mínimo para que coincida con el stock actual:
-
-```json
-{
-  "codigo": "SKU-TC-001-ACT",
-  "nombre": "Teclado con precio actualizado",
-  "precio": 35,
-  "stock_minimo": 7,
-  "activo": true
-}
-```
-
-Con stock `7` y mínimo `7`, el producto **no** debe generar alerta, porque la condición es estrictamente menor. Si vuelves a cambiar el mínimo a `8`, debe reaparecer.
-
-## 9. Probar errores de validación
-
-### 9.1 Crear producto con campos faltantes
-
-```http
-POST /api/v1/productos
-```
-
-Body:
-
-```json
-{
-  "codigo": "SKU-INCOMPLETO"
-}
-```
-
-Esperado: `400 Bad Request`. La respuesta indica que faltan campos obligatorios.
-
-### 9.2 Crear producto con precio negativo
-
-```json
-{
-  "codigo": "SKU-PRECIO-INVALIDO",
-  "nombre": "Producto inválido",
-  "precio": -1
-}
-```
-
-Esperado: `400 Bad Request`. El precio no puede ser negativo.
-
-### 9.3 Enviar un objeto que no sea producto
-
-```json
-[
-  "SKU-001",
-  "Teclado"
-]
-```
-
-Esperado: `400 Bad Request`, porque la API espera un objeto JSON.
-
-### 9.4 Actualizar sin un campo requerido
-
-Envía un `PUT` al producto con este body:
-
-```json
-{
-  "codigo": "SKU-TC-001-ACT",
-  "nombre": "Teclado sin precio"
-}
-```
-
-Esperado: `400 Bad Request`, porque falta `precio`.
-
-### 9.5 Enviar `null` en un campo opcional
-
-```json
-{
-  "codigo": "SKU-TC-001-ACT",
-  "nombre": "Teclado actualizado",
-  "precio": 35,
-  "stock_minimo": null
-}
-```
-
-Esperado: `400 Bad Request`. Para conservar el mínimo, omite la propiedad en lugar de enviarla como `null`.
-
-### Qué ocurre en el backend
-
-Los errores de tipo y las violaciones de reglas de negocio se devuelven como `400`. Las reglas también se validan en los modelos y servicios, no solo en la ruta HTTP.
-
-## 10. Probar códigos duplicados
-
-Primero crea un segundo producto con un código diferente:
-
-```json
-{
-  "codigo": "SKU-TC-002",
-  "nombre": "Mouse de prueba",
-  "precio": 15
-}
-```
-
-Guarda el ID del segundo producto.
-
-### 10.1 Crear otro producto con el mismo código
-
-Repite el `POST /api/v1/productos` con `"codigo": "SKU-TC-002"`.
-
-Esperado: `409 Conflict`.
-
-### 10.2 Actualizar el primer producto con el código del segundo
-
-Envía un `PUT` al primer producto:
-
-```json
-{
-  "codigo": "SKU-TC-002",
-  "nombre": "Intento de duplicado",
-  "precio": 40
-}
-```
-
-Esperado: `409 Conflict`. Luego consulta el primer producto con `GET` y verifica que sus datos originales sigan intactos.
-
-### Qué ocurre en el backend
-
-El repositorio detecta el código repetido y lanza una excepción de dominio. La API la traduce a `409 Conflict`, tanto al crear como al actualizar.
-
-## 11. Probar una salida que excede el stock
-
-Con stock `7`, intenta retirar más de lo disponible:
-
-```json
-{
-  "producto_id": 7,
-  "tipo": "SALIDA",
-  "cantidad": 99
-}
-```
-
-Esperado: `400 Bad Request` por stock insuficiente.
-
-Después verifica:
-
-1. `GET /api/v1/stock/PRODUCTO_ID`: el stock debe seguir en `7`.
-2. `GET /api/v1/movimientos`: no debe aparecer la salida rechazada.
-
-Esto comprueba que una operación inválida no deja un movimiento parcial ni cambia el stock.
-
-## 12. Probar entradas y salidas inválidas
-
-Prueba por separado estos cuerpos en `POST /api/v1/movimientos`:
-
-### Tipo no admitido
-
-```json
-{
-  "producto_id": 7,
-  "tipo": "AJUSTE",
-  "cantidad": 1
-}
-```
-
-Esperado: `400 Bad Request`. Los tipos admitidos son `ENTRADA` y `SALIDA`.
-
-### Cantidad cero
-
-```json
-{
-  "producto_id": 7,
-  "tipo": "ENTRADA",
-  "cantidad": 0
-}
-```
-
-Esperado: `400 Bad Request`. La cantidad debe ser mayor que cero.
-
-### Producto inexistente
-
-```json
-{
-  "producto_id": 999999,
-  "tipo": "ENTRADA",
-  "cantidad": 1
-}
-```
-
-Esperado: `400 Bad Request`, porque no se encontró ese producto. Usa un ID que no exista en tu base.
-
-## 13. Desactivar un producto sin perder su historial
-
-- Método: `DELETE`
-- URL: `{{baseUrl}}/api/v1/productos/PRODUCTO_ID`
-
-Esperado: `200 OK`. El producto devuelto debe tener `"activo": false`.
-
-Comprueba después:
-
-1. `GET /api/v1/productos/PRODUCTO_ID`: el producto sigue existiendo y figura inactivo.
-2. `GET /api/v1/productos`: el producto sigue listado.
-3. `GET /api/v1/stock/PRODUCTO_ID`: el stock y el mínimo siguen disponibles.
-4. `GET /api/v1/movimientos`: sus movimientos anteriores se conservan.
-5. `GET /api/v1/stock/alertas`: el producto inactivo no debe generar alertas.
-
-### Intentar mover stock de un producto inactivo
-
-Envía una entrada o salida para el producto desactivado:
-
-```json
-{
-  "producto_id": 7,
-  "tipo": "ENTRADA",
-  "cantidad": 1
-}
-```
-
-Esperado: `400 Bad Request`. No se registrará el movimiento ni se actualizará el stock.
-
-### Reactivar el producto
-
-Envía un `PUT` con los campos obligatorios y `"activo": true`:
-
-```json
-{
-  "codigo": "SKU-TC-001-ACT",
-  "nombre": "Teclado actualizado",
-  "precio": 35,
-  "activo": true
-}
-```
-
-Esperado: `200 OK`. Como se omitió `stock_minimo`, se conserva el mínimo anterior. Una vez activo, el producto puede volver a aparecer en alertas y aceptar movimientos.
-
-### Qué ocurre en el backend
-
-`DELETE` es una baja lógica: cambia el estado, no elimina físicamente el producto. La base conserva las referencias desde los movimientos. El servicio rechaza nuevos movimientos mientras el producto esté inactivo.
-
-## 14. Probar recursos inexistentes y método HTTP incorrecto
-
-### Producto inexistente
-
-```http
-GET /api/v1/productos/999999
-```
-
-Esperado: `404 Not Found`.
-
-### Movimiento inexistente
-
-```http
-GET /api/v1/movimientos/999999
-```
-
-Esperado: `404 Not Found`.
-
-Usa IDs que confirmes que no existen.
-
-### Método no permitido
-
-Envía `POST` a:
-
-```text
-{{baseUrl}}/api/v1/stock/alertas
-```
-
-Esperado: `405 Method Not Allowed`, porque esa ruta solo admite `GET`.
-
-Los errores HTTP también se devuelven como JSON:
-
-```json
-{
-  "error": "..."
-}
-```
-
-## 15. Probar CORS (opcional)
-
-CORS se configura al iniciar la aplicación. Para permitir un frontend local en el puerto `5173`, antes de iniciar el backend ejecuta en PowerShell:
-
-```powershell
-$env:STOCKFLOW_CORS_ORIGINS = "http://localhost:5173"
+Set-Location .\stockflow_backend
+py -3.14 -m pip install -r requirements.txt
 py -3.14 -m flask --app "app:create_app" run
 ```
 
-En Thunder Client:
+La API queda disponible normalmente en `http://127.0.0.1:5000`.  
+**Carpeta:** `stockflow_backend/`
 
-1. Envía un `GET /api/v1/productos`.
-2. Agrega el header `Origin` con valor `http://localhost:5173`.
-3. Revisa la respuesta: debe incluir `Access-Control-Allow-Origin: http://localhost:5173`.
-4. Cambia `Origin` a `http://localhost:3000`. Ese origen no debe aparecer en `Access-Control-Allow-Origin`.
+### 2. Preparar la terminal para las solicitudes
 
-Thunder Client puede mostrar la respuesta aunque el origen no esté permitido; la restricción CORS la aplica el navegador. Si cambias la variable de entorno, reinicia el backend.
+Abre una segunda terminal de PowerShell y define la URL base. Ejecuta los pasos siguientes en esa misma terminal para conservar las variables.  
+**Carpeta:** `stockflow_backend/`
 
-## 16. Comprobar persistencia
+```powershell
+$base = "http://127.0.0.1:5000/api/v1"
+```
 
-Con la configuración predeterminada, los datos se guardan en SQLite y permanecen después de reiniciar el backend:
+### 3. Crear una categoría y productos
 
-1. Crea un producto y guarda su ID.
-2. Detén el servidor.
-3. Inícialo otra vez.
-4. Ejecuta `GET /api/v1/productos/PRODUCTO_ID`.
+Crea una categoría y guarda su ID para asignarla a un producto.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`
 
-El producto debería seguir ahí. Si configuraste la base como `:memory:`, los datos se pierden al detener el proceso.
+```powershell
+$categoria = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/categorias" `
+  -ContentType "application/json" `
+  -Body (@{
+    nombre = "Accesorios demo"
+    descripcion = "Categoría para probar la API"
+  } | ConvertTo-Json)
 
-## Resumen de operaciones
+$categoriaId = $categoria.data.id
+```
 
-| Función | Método | Ruta |
-|---|---|---|
-| Crear producto | `POST` | `/api/v1/productos` |
-| Listar productos | `GET` | `/api/v1/productos` |
-| Consultar producto | `GET` | `/api/v1/productos/<producto_id>` |
-| Actualizar producto | `PUT` | `/api/v1/productos/<producto_id>` |
-| Desactivar producto | `DELETE` | `/api/v1/productos/<producto_id>` |
-| Registrar movimiento | `POST` | `/api/v1/movimientos` |
-| Listar movimientos | `GET` | `/api/v1/movimientos` |
-| Consultar movimiento | `GET` | `/api/v1/movimientos/<movimiento_id>` |
-| Consultar stock | `GET` | `/api/v1/stock/<producto_id>` |
-| Consultar alertas | `GET` | `/api/v1/stock/alertas` |
+Crea tres productos para probar los grupos de stock: uno que quedará bajo el mínimo, uno sin stock y uno con stock igual a su mínimo.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`
 
-## Códigos de respuesta principales
+```powershell
+$bajo = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/productos" `
+  -ContentType "application/json" `
+  -Body (@{
+    codigo = "SKU-DEMO-BAJO"
+    nombre = "Producto bajo mínimo"
+    precio = 10
+    stock_minimo = 5
+  } | ConvertTo-Json)
 
-| Código | Uso |
+$sinStock = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/productos" `
+  -ContentType "application/json" `
+  -Body (@{
+    codigo = "SKU-DEMO-CERO"
+    nombre = "Producto sin stock"
+    precio = 8
+    stock_minimo = 0
+  } | ConvertTo-Json)
+
+$normal = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/productos" `
+  -ContentType "application/json" `
+  -Body (@{
+    codigo = "SKU-DEMO-NORMAL"
+    nombre = "Producto normal"
+    precio = 12
+    stock_minimo = 3
+  } | ConvertTo-Json)
+
+$bajoId = $bajo.data.id
+$sinStockId = $sinStock.data.id
+$normalId = $normal.data.id
+```
+
+### 4. Asignar la categoría y probar búsqueda y filtros
+
+Asigna la categoría al producto y busca por SKU filtrando por estado y categoría.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+```powershell
+Invoke-RestMethod `
+  -Method Put `
+  -Uri "$base/productos/$bajoId/categoria" `
+  -ContentType "application/json" `
+  -Body (@{ categoria_id = $categoriaId } | ConvertTo-Json)
+
+Invoke-RestMethod `
+  -Method Get `
+  -Uri "$base/productos?buscar=SKU-DEMO-BAJO&activo=true&categoria_id=$categoriaId"
+```
+
+### 5. Registrar entradas, salidas y ajustes
+
+Registra movimientos para que el primer producto termine con stock `4`, inferior a su mínimo `5`, y el tercero termine exactamente en su mínimo `3`.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`
+
+```powershell
+$entrada = Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/movimientos" `
+  -ContentType "application/json" `
+  -Body (@{
+    producto_id = $bajoId
+    tipo = "ENTRADA"
+    cantidad = 8
+  } | ConvertTo-Json)
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/movimientos" `
+  -ContentType "application/json" `
+  -Body (@{
+    producto_id = $bajoId
+    tipo = "SALIDA"
+    cantidad = 2
+  } | ConvertTo-Json)
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/movimientos/ajuste" `
+  -ContentType "application/json" `
+  -Body (@{
+    producto_id = $bajoId
+    stock_nuevo = 9
+    motivo = "Ajuste positivo de prueba"
+  } | ConvertTo-Json)
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/movimientos/ajuste" `
+  -ContentType "application/json" `
+  -Body (@{
+    producto_id = $bajoId
+    stock_nuevo = 4
+    motivo = "Ajuste negativo de prueba"
+  } | ConvertTo-Json)
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "$base/movimientos" `
+  -ContentType "application/json" `
+  -Body (@{
+    producto_id = $normalId
+    tipo = "ENTRADA"
+    cantidad = 3
+  } | ConvertTo-Json)
+```
+
+### 6. Probar historial, consultas de stock y panel
+
+Consulta los movimientos del producto durante el día en que se registraron.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+```powershell
+$dia = $entrada.data.fecha.Substring(0, 10)
+
+Invoke-RestMethod `
+  -Method Get `
+  -Uri "$base/movimientos?producto_id=$bajoId&desde=$dia&hasta=$dia"
+```
+
+Consulta stock total, productos sin stock, alertas y el panel. El producto bajo mínimo debe aparecer en alertas y el producto con stock `3` no debe aparecer como bajo.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "$base/stock/total"
+Invoke-RestMethod -Method Get -Uri "$base/stock/sin-stock"
+Invoke-RestMethod -Method Get -Uri "$base/stock/alertas"
+Invoke-RestMethod -Method Get -Uri "$base/dashboard"
+```
+
+### 7. Probar los informes
+
+Usa el día del movimiento de entrada para consultar el resumen. Deberías ver entradas, salidas y ajustes, incluidos los incrementos, reducciones y la variación neta.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+```powershell
+Invoke-RestMethod `
+  -Method Get `
+  -Uri "$base/informes/movimientos?desde=$dia&hasta=$dia"
+```
+
+Consulta los productos agrupados por nivel. Deberías encontrar un producto en cada grupo: `SIN_STOCK`, `BAJO_MINIMO` y `STOCK_NORMAL`.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "$base/informes/stock"
+```
+
+### 8. Ejecutar las pruebas automáticas
+
+Desde la carpeta interna `stockflow_backend`, ejecuta toda la suite. La última ejecución registrada pasó 141 pruebas.  
+**Carpeta:** `stockflow_backend/tests/`
+
+```powershell
+Set-Location .\stockflow_backend
+py -3.14 -m pytest -q
+```
+
+## Reglas del inventario
+
+- El código/SKU debe ser único y el nombre y el código no pueden quedar vacíos.  
+  **Carpeta:** `stockflow_backend/models/`, `stockflow_backend/repositories/`
+- El precio debe ser finito y no negativo; el stock y el stock mínimo no pueden ser negativos.  
+  **Carpeta:** `stockflow_backend/models/`, `stockflow_backend/services/`
+- **NUEVO** — Cada producto puede tener una categoría opcional. No se pueden asignar categorías desactivadas.  
+  **Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+- Una entrada o salida debe registrar una cantidad positiva y afectar a un producto activo. Una salida no puede superar el stock disponible.  
+  **Carpeta:** `stockflow_backend/services/`, `stockflow_backend/models/`
+- **NUEVO** — Un ajuste registra el stock contado, conserva la diferencia con signo y requiere un motivo.  
+  **Carpeta:** `stockflow_backend/services/`, `stockflow_backend/models/`
+- El registro del movimiento y la actualización de stock se ejecutan en una transacción. Si una parte falla, se revierte la operación.  
+  **Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`, `stockflow_backend/`
+- Los productos y categorías se desactivan en vez de borrarse físicamente para conservar referencias e historial.  
+  **Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+- **NUEVO** — El stock total, los productos sin stock y los grupos del informe de stock consideran únicamente productos activos.  
+  **Carpeta:** `stockflow_backend/services/`, `stockflow_backend/repositories/`
+
+## Persistencia
+
+SQLite crea las tablas si no existen y aplica migraciones compatibles con los datos guardados previamente.  
+**Carpeta:** `stockflow_backend/database.py`
+
+- `productos`: código único, datos del producto, estado, stock actual, mínimo y categoría opcional.  
+  **Carpeta:** `stockflow_backend/database.py`
+- `categorias`: nombre único, descripción y estado.  
+  **Carpeta:** `stockflow_backend/database.py`
+- `movimientos`: producto relacionado, tipo, cantidad, motivo y fecha UTC opcional. Los registros migrados que no tenían fecha conservan `NULL`.  
+  **Carpeta:** `stockflow_backend/database.py`
+
+La base de datos aplica claves foráneas, restricciones de integridad e índices. Las consultas usan parámetros SQL.  
+**Carpeta:** `stockflow_backend/database.py`, `stockflow_backend/repositories/`
+
+## Errores HTTP
+
+Los errores se devuelven en JSON.  
+**Carpeta:** `stockflow_backend/api.py`
+
+| Código | Significado |
 |---|---|
 | `200` | Consulta, actualización o desactivación exitosa. |
-| `201` | Producto o movimiento creado. |
-| `400` | Datos inválidos o regla de negocio incumplida. |
-| `404` | Recurso inexistente. |
+| `201` | Producto, categoría o movimiento creado. |
+| `400` | JSON, tipo de dato, período o regla de negocio inválidos. |
+| `404` | Producto, categoría, movimiento o ruta inexistente. |
 | `405` | Método HTTP no permitido para la ruta. |
-| `409` | Código de producto duplicado. |
-| `500` | Error interno no previsto. |
+| `409` | Código de producto o nombre de categoría duplicado. |
+| `500` | Error interno no previsto; se registra en el log sin exponer detalles internos. |
+
+**Carpeta para la gestión de errores:** `stockflow_backend/api.py`, `stockflow_backend/exceptions.py`
+
+## Alcance actual
+
+El backend cubre RF-01 a RF-06: productos, categorías, movimientos, control de stock, panel e informes.  
+**Carpeta:** `stockflow_backend/api.py`, `stockflow_backend/services/`
+
+No incorpora autenticación ni autorización. CORS por sí solo no controla quién puede acceder directamente a la API.  
+**Carpeta:** `stockflow_backend/api.py`
