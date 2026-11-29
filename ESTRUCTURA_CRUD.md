@@ -324,3 +324,44 @@ El backend cubre RF-01 a RF-06: productos, categorías, movimientos, control de 
 
 No incorpora autenticación ni autorización. CORS por sí solo no controla quién puede acceder directamente a la API.  
 **Carpeta:** `stockflow_backend/api.py`
+
+flowchart LR
+    A[stockflow_backend/] --> B[README.md]
+    A --> C[CAPACIDADES.md]
+    A --> D[stockflow_backend/]
+
+    D --> D1[api.py]
+    D --> D2[app.py]
+    D --> D3[database.py]
+    D --> D4[exceptions.py]
+    D --> D5[requirements.txt]
+    D --> M[models/]
+    D --> R[repositories/]
+    D --> S[services/]
+    D --> T[tests/]
+    D --> G[.github/]
+
+    M --> M1[categoria.py]
+    M --> M2[movimiento_stock.py]
+    M --> M3[producto.py]
+    M --> M4[stock.py]
+
+    R --> R1[categoria_repository.py]
+    R --> R2[movimiento_repository.py]
+    R --> R3[producto_repository.py]
+
+    S --> S1[dashboard_service.py]
+    S --> S2[informe_service.py]
+    S --> S3[inventario_service.py]
+    S --> S4[movimiento_service.py]
+
+    T --> T1[test_api.py]
+    T --> T2[test_categoria.py]
+    T --> T3[test_models.py]
+    T --> T4[test_persistence.py]
+    T --> T5[test_services.py]
+
+    G --> G1[copilot-instructions.md]
+    G --> G2[SKILLS/]
+    G2 --> G3[python-dev/]
+    G3 --> G4[SKILL.md]
