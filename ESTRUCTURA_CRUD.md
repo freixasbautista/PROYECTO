@@ -325,6 +325,7 @@ El backend cubre RF-01 a RF-06: productos, categorías, movimientos, control de 
 No incorpora autenticación ni autorización. CORS por sí solo no controla quién puede acceder directamente a la API.  
 **Carpeta:** `stockflow_backend/api.py`
 
+```mermaid
 flowchart LR
     A[stockflow_backend/] --> B[README.md]
     A --> C[CAPACIDADES.md]
@@ -365,3 +366,5 @@ flowchart LR
     G --> G2[SKILLS/]
     G2 --> G3[python-dev/]
     G3 --> G4[SKILL.md]
+```
+
